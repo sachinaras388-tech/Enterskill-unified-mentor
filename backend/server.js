@@ -10,30 +10,41 @@ const connectDB = require('./config/db');
 
 const app = express();
 
-// Connect MongoDB
+// ===============================
+// RENDER PROXY CONFIGURATION
+// ===============================
+
+app.set('trust proxy', 1);
+
+// ===============================
+// DATABASE CONNECTION
+// ===============================
+
 connectDB();
 
 // ===============================
 // CORS CONFIGURATION
 // ===============================
 
+const normalizeOrigin = (url) => url.trim().replace(/\/+$/, '');
+
 const allowedOrigins = [
     'http://localhost:3000',
     'http://127.0.0.1:3000',
     ...(process.env.CLIENT_URL || '')
         .split(',')
-        .map(url => url.trim())
+        .map(normalizeOrigin)
         .filter(Boolean)
-];
+].map(normalizeOrigin);
 
 const corsOptions = {
-    origin: function (origin, callback) {
-        // Allow requests without an Origin header (Postman/server requests)
-        if (!origin || allowedOrigins.includes(origin)) {
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(normalizeOrigin(origin))) {
             return callback(null, true);
         }
 
-        console.log('Blocked CORS origin:', origin);
+        console.error('Blocked CORS origin:', origin);
+
         return callback(new Error('Origin not allowed by CORS'));
     },
 
@@ -57,7 +68,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 // ===============================
-// MIDDLEWARE
+// SECURITY & BODY MIDDLEWARE
 // ===============================
 
 app.use(helmet());
@@ -74,7 +85,11 @@ app.use(morgan('dev'));
 
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 200,
+    limit: 200,
+
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+
     message: {
         success: false,
         message: 'Too many requests. Please try again later.'
@@ -92,6 +107,15 @@ app.get('/', (req, res) => {
         success: true,
         message: 'EntreSkill Hub API v1.0',
         status: 'Running'
+    });
+});
+
+app.get('/health', (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: 'EntreSkill Hub backend is healthy',
+        status: 'Running',
+        timestamp: new Date().toISOString()
     });
 });
 
@@ -117,6 +141,7 @@ app.use('/api/admin', require('./routes/admin'));
 
 app.use((err, req, res, next) => {
     console.error('Server Error:', err.message);
+    console.error(err.stack);
 
     if (err.message === 'Origin not allowed by CORS') {
         return res.status(403).json({
@@ -138,7 +163,8 @@ app.use((err, req, res, next) => {
 app.use((req, res) => {
     res.status(404).json({
         success: false,
-        message: 'Route not found'
+        message: 'Route not found',
+        path: req.originalUrl
     });
 });
 
@@ -150,5 +176,8 @@ const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
     console.log(`🚀 Server running on port ${PORT}`);
+
     console.log('Allowed frontend origins:', allowedOrigins);
+
+    console.log('MongoDB connection initialization started');
 });
